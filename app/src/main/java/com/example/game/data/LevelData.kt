@@ -101,10 +101,10 @@ object LevelData {
     private fun level1AshenWoods(): LevelConfig {
         val platforms = listOf(
             // Starting clearing
-            Platform3D(x = 0f, topY = 0f, z = -14f, width = 22f, height = 3f, depth = 36f),
+            Platform3D(x = 0f, topY = 0f, z = -14f, width = 22f, height = 3f, depth = 40f),
             // Bridge & mid clearing
-            Platform3D(x = 0f, topY = 0f, z = -46f, width = 10f, height = 3f, depth = 24f),
-            Platform3D(x = 0f, topY = 0f, z = -82f, width = 24f, height = 3f, depth = 48f),
+            Platform3D(x = 0f, topY = 0f, z = -46.1f, width = 10f, height = 3f, depth = 24f),
+            Platform3D(x = 0f, topY = 0f, z = -82.2f, width = 24f, height = 3f, depth = 48f),
             // Elevated mossy stone ledges for vertical 3D platforming
             Platform3D(x = -5.5f, topY = 2.2f, z = -22f, width = 6.5f, height = 0.7f, depth = 6.5f),
             Platform3D(x = 5.5f, topY = 3.6f, z = -34f, width = 6.5f, height = 0.7f, depth = 6.5f),

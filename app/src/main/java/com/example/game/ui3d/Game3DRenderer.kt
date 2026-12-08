@@ -55,6 +55,7 @@ class Game3DRenderer(
     private var uColorLoc = 0
     private var uEmissiveLoc = 0
     private var uFogColorLoc = 0
+    private var uTilePatternLoc = 0
 
     private lateinit var cubeMesh: MeshData
     private lateinit var coneMesh: MeshData
@@ -100,6 +101,7 @@ class Game3DRenderer(
         uColorLoc = GLES20.glGetUniformLocation(program, "uColor")
         uEmissiveLoc = GLES20.glGetUniformLocation(program, "uEmissive")
         uFogColorLoc = GLES20.glGetUniformLocation(program, "uFogColor")
+        uTilePatternLoc = GLES20.glGetUniformLocation(program, "uTilePattern")
     }
 
     override fun onSurfaceChanged(unused: GL10?, width: Int, height: Int) {
@@ -107,7 +109,7 @@ class Game3DRenderer(
         viewportH = height.coerceAtLeast(1)
         GLES20.glViewport(0, 0, viewportW, viewportH)
         val aspect = viewportW.toFloat() / viewportH.toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 56f, aspect, 0.5f, 160f)
+        Matrix.perspectiveM(projMatrix, 0, 56f, aspect, 0.8f, 135f)
     }
 
     override fun onDrawFrame(unused: GL10?) {
@@ -124,6 +126,7 @@ class Game3DRenderer(
 
         GLES20.glUseProgram(program)
         GLES20.glUniform3fv(uFogColorLoc, 1, fogRgb, 0)
+        GLES20.glUniform1f(uTilePatternLoc, 0f)
 
         val shakeX = if (state.screenShake > 0.02f) (Random.nextFloat() - 0.5f) * state.screenShake * 0.5f else 0f
         val shakeY = if (state.screenShake > 0.02f) (Random.nextFloat() - 0.5f) * state.screenShake * 0.5f else 0f
@@ -136,26 +139,32 @@ class Game3DRenderer(
         )
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
-        // 1. 3D Platforms
+        // 1. 3D Platforms (non-overlapping body and top slab to prevent Z-fighting)
         val (platBody, platTop) = when (state.levelTheme) {
             LevelTheme.ASHEN_WOODS -> Pair(floatArrayOf(0.22f, 0.19f, 0.17f, 1f), floatArrayOf(0.20f, 0.72f, 0.45f, 1f))
             LevelTheme.OBSIDIAN_RUINS -> Pair(floatArrayOf(0.16f, 0.10f, 0.12f, 1f), floatArrayOf(0.95f, 0.40f, 0.10f, 1f))
             LevelTheme.DARK_CITADEL -> Pair(floatArrayOf(0.15f, 0.13f, 0.22f, 1f), floatArrayOf(0.62f, 0.22f, 0.85f, 1f))
         }
+        GLES20.glUniform1f(uTilePatternLoc, 1f)
         for (p in state.platforms) {
+            val topThickness = 0.24f.coerceAtMost(p.height * 0.5f)
+            val bodyHeight = (p.height - topThickness).coerceAtLeast(0.1f)
+            val bodyCenterY = p.topY - topThickness - bodyHeight * 0.5f
+            val topCenterY = p.topY - topThickness * 0.5f
             drawTransformed(
                 cubeMesh,
-                p.x, p.topY - p.height * 0.5f, p.z,
-                0f, p.width, p.height, p.depth,
+                p.x, bodyCenterY, p.z,
+                0f, p.width, bodyHeight, p.depth,
                 platBody
             )
             drawTransformed(
                 cubeMesh,
-                p.x, p.topY - 0.09f, p.z,
-                0f, p.width + 0.08f, 0.18f, p.depth + 0.08f,
+                p.x, topCenterY, p.z,
+                0f, p.width + 0.08f, topThickness, p.depth + 0.08f,
                 platTop
             )
         }
+        GLES20.glUniform1f(uTilePatternLoc, 0f)
 
         // 2. 3D Hazards
         for (hz in state.hazards) {
@@ -258,17 +267,17 @@ class Game3DRenderer(
                         emissive = floatArrayOf(0.8f, 0.08f, 0.12f)
                     )
                 }
-                drawBoss3D(boss)
+                drawBoss3D(boss, state)
             }
         }
 
         // 7. Enemies 3D
         for (en in state.enemies) {
-            drawEnemy3D(en)
+            drawEnemy3D(en, state)
         }
 
         // 8. Dragon Hero 3D
-        drawDragon3D(state.dragon)
+        drawDragon3D(state.dragon, state)
 
         // 9. Shockwave Rings 3D
         for (sw in state.shockwaves) {
@@ -349,9 +358,21 @@ class Game3DRenderer(
         onOverlaysProjected(OverlayProjectionSnapshot(projectedBars, projectedTexts))
     }
 
-    private fun drawDragon3D(d: DragonState) {
-        // Drop shadow disc on nearest surface below
-        drawTransformed(discMesh, d.x, (d.y - 0.02f).coerceAtLeast(0.03f), d.z, 0f, 0.95f, 1f, 0.95f, floatArrayOf(0f, 0f, 0f, 0.4f))
+    private fun findShadowY(state: GameUiState, x: Float, y: Float, z: Float): Float {
+        var best = -10f
+        for (p in state.platforms) {
+            val hw = p.width * 0.5f
+            val hd = p.depth * 0.5f
+            if (x > p.x - hw && x < p.x + hw && z > p.z - hd && z < p.z + hd && p.topY <= y + 0.35f) {
+                if (p.topY > best) best = p.topY
+            }
+        }
+        return if (best > -9f) best + 0.05f else 0.05f
+    }
+
+    private fun drawDragon3D(d: DragonState, state: GameUiState) {
+        val shadowY = findShadowY(state, d.x, d.y, d.z)
+        drawTransformed(discMesh, d.x, shadowY, d.z, 0f, 0.95f, 1f, 0.95f, floatArrayOf(0f, 0f, 0f, 0.38f))
 
         if (d.invulnTimer > 0f && ((d.invulnTimer * 18f).toInt() % 2 == 0)) return
 
@@ -380,8 +401,9 @@ class Game3DRenderer(
         drawWingRelative(d.x, d.y + 0.92f, d.z, d.yawDeg, 0.42f, -flapDeg, 1.35f, 0.10f, 0.72f, wingOrange)
     }
 
-    private fun drawEnemy3D(e: Enemy) {
-        drawTransformed(discMesh, e.x, (e.y - 0.02f).coerceAtLeast(0.03f), e.z, 0f, e.radius * 1.1f, 1f, e.radius * 1.1f, floatArrayOf(0f, 0f, 0f, 0.38f))
+    private fun drawEnemy3D(e: Enemy, state: GameUiState) {
+        val shadowY = findShadowY(state, e.x, e.y, e.z)
+        drawTransformed(discMesh, e.x, shadowY, e.z, 0f, e.radius * 1.1f, 1f, e.radius * 1.1f, floatArrayOf(0f, 0f, 0f, 0.36f))
         val flash = e.hitFlashTimer > 0f
         val em = if (flash) floatArrayOf(0.8f, 0.8f, 0.8f) else floatArrayOf(0f, 0f, 0f)
 
@@ -414,8 +436,9 @@ class Game3DRenderer(
         }
     }
 
-    private fun drawBoss3D(b: BossState) {
-        drawTransformed(discMesh, b.x, 0.04f, b.z, 0f, 2.3f, 1f, 2.3f, floatArrayOf(0f, 0f, 0f, 0.48f))
+    private fun drawBoss3D(b: BossState, state: GameUiState) {
+        val shadowY = findShadowY(state, b.x, b.y, b.z)
+        drawTransformed(discMesh, b.x, shadowY, b.z, 0f, 2.3f, 1f, 2.3f, floatArrayOf(0f, 0f, 0f, 0.45f))
         val flash = b.hitFlashTimer > 0f
         val body = when {
             flash -> floatArrayOf(1f, 1f, 1f, 1f)
@@ -536,11 +559,13 @@ class Game3DRenderer(
             attribute vec4 aPosition;
             attribute vec3 aNormal;
             varying vec3 vNormal;
+            varying vec3 vWorldPos;
             varying float vDepth;
             void main() {
                 vec4 clipPos = uMVPMatrix * aPosition;
                 gl_Position = clipPos;
                 vNormal = normalize((uModelMatrix * vec4(aNormal, 0.0)).xyz);
+                vWorldPos = (uModelMatrix * aPosition).xyz;
                 vDepth = clipPos.w;
             }
         """
@@ -550,13 +575,26 @@ class Game3DRenderer(
             uniform vec4 uColor;
             uniform vec3 uEmissive;
             uniform vec3 uFogColor;
+            uniform float uTilePattern;
             varying vec3 vNormal;
+            varying vec3 vWorldPos;
             varying float vDepth;
             void main() {
+                vec3 n = normalize(vNormal);
                 vec3 lightDir = normalize(vec3(0.45, 0.85, 0.35));
-                float diff = max(dot(normalize(vNormal), lightDir), 0.0);
-                vec3 lit = uColor.rgb * (0.44 + diff * 0.65) + uEmissive;
-                float fogFactor = clamp((vDepth - 22.0) / 55.0, 0.0, 0.85);
+                float diff = max(dot(n, lightDir), 0.0);
+                vec3 baseColor = uColor.rgb;
+                if (uTilePattern > 0.5 && n.y > 0.65) {
+                    float tx = floor(vWorldPos.x * 0.5);
+                    float tz = floor(vWorldPos.z * 0.5);
+                    float checker = mod(tx + tz, 2.0);
+                    float seamX = abs(fract(vWorldPos.x * 0.5) - 0.5);
+                    float seamZ = abs(fract(vWorldPos.z * 0.5) - 0.5);
+                    float isSeam = step(0.47, max(seamX, seamZ));
+                    baseColor *= mix(0.92 + checker * 0.14, 0.72, isSeam * 0.55);
+                }
+                vec3 lit = baseColor * (0.48 + diff * 0.62) + uEmissive;
+                float fogFactor = clamp((vDepth - 36.0) / 74.0, 0.0, 0.72);
                 vec3 finalRgb = mix(lit, uFogColor, fogFactor);
                 gl_FragColor = vec4(finalRgb, uColor.a);
             }
