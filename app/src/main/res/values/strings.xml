@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Draco Ignis</string>
+    <string name="game_subtitle">Aventura de Fuego y Acero</string>
+    <string name="play_campaign">Iniciar Aventura</string>
+    <string name="select_level">Elegir Nivel</string>
+    <string name="level_1_name">Bosque de Ceniza</string>
+    <string name="level_2_name">Ruinas de Obsidiana</string>
+    <string name="level_3_name">Ciudadela del Jefe</string>
+    <string name="boss_name">Malakor, Señor del Abismo</string>
+    <string name="btn_jump">SALTAR</string>
+    <string name="btn_crush">APLASTAR</string>
+    <string name="btn_shoot">DISPARAR</string>
+    <string name="btn_flame">FUEGO</string>
+    <string name="paused_title">Juego en Pausa</string>
+    <string name="resume_game">Continuar</string>
+    <string name="restart_level">Reiniciar Nivel</string>
+    <string name="back_to_menu">Menú Principal</string>
+    <string name="victory_title">Victoria Legendaria</string>
+    <string name="level_clear_title">Nivel Completado</string>
+    <string name="next_level">Siguiente Nivel</string>
+    <string name="defeat_title">Has Caído en Batalla</string>
+    <string name="retry_level">Reintentar</string>
+    <string name="controls_hint">Muévete, salta doble para volar, aplasta enemigos desde el aire, dispara bolas de fuego o mantén Fuego para lanzar llamas.</string>
+</resources>

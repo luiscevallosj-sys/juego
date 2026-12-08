@@ -1,0 +1,6 @@
+{
+  "name": "Draco Ignis",
+  "description": "Juego de aventura y acción con un dragón: tres niveles, enemigos variados, disparos, aliento de fuego, saltos, aplastamiento y batalla contra jefe final.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
