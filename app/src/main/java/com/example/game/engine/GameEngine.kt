@@ -3,6 +3,7 @@ package com.example.game.engine
 import com.example.game.audio.SoundEffects
 import com.example.game.data.LevelData
 import com.example.game.model.BossAction
+import com.example.game.model.BossElement
 import com.example.game.model.BossState
 import com.example.game.model.Camera3DState
 import com.example.game.model.DragonState
@@ -12,7 +13,9 @@ import com.example.game.model.FloatingText3D
 import com.example.game.model.GameInputs
 import com.example.game.model.GamePhase
 import com.example.game.model.GameUiState
+import com.example.game.model.HazardKind
 import com.example.game.model.LevelConfig
+import com.example.game.model.LevelTheme
 import com.example.game.model.Particle3D
 import com.example.game.model.Pickup3D
 import com.example.game.model.PickupKind
@@ -20,6 +23,8 @@ import com.example.game.model.Platform3D
 import com.example.game.model.Projectile3D
 import com.example.game.model.ProjectileKind
 import com.example.game.model.ProjectileOwner
+import com.example.game.model.SceneryKind
+import com.example.game.model.SceneryProp3D
 import com.example.game.model.ShockwaveRing3D
 import kotlin.math.PI
 import kotlin.math.abs
@@ -41,25 +46,116 @@ class GameEngine(private val sfx: SoundEffects) {
 
     private fun genId(): Int = ++nextId
 
-    fun startLevel(levelNumber: Int, prevScore: Int, soundEnabled: Boolean, bestScore: Int): GameUiState {
+    fun createIntroScene(bestScore: Int = 0, completedLevels: Set<Int> = emptySet(), soundEnabled: Boolean = true): GameUiState {
+        val platforms = listOf(
+            Platform3D(0f, -1.5f, 0f, 18f, 2.5f, 18f),
+            Platform3D(-12f, 0.5f, -14f, 8f, 2f, 8f),
+            Platform3D(12f, 1.2f, -12f, 8f, 2f, 8f),
+            Platform3D(0f, -0.5f, -24f, 14f, 2.5f, 10f)
+        )
+        val scenery = listOf(
+            SceneryProp3D(-12f, 0.5f, -14f, 1.3f, SceneryKind.OBSIDIAN_SPIRE),
+            SceneryProp3D(12f, 1.2f, -12f, 1.4f, SceneryKind.ICE_CRYSTAL),
+            SceneryProp3D(-6f, -1.5f, -5f, 1.1f, SceneryKind.TORCH),
+            SceneryProp3D(6f, -1.5f, -5f, 1.1f, SceneryKind.TORCH),
+            SceneryProp3D(0f, -0.5f, -24f, 1.3f, SceneryKind.BOSS_GATE)
+        )
+        val dragon = DragonState(x = 0f, y = 2.6f, z = -4f, yawDeg = -18f)
+        return GameUiState(
+            phase = GamePhase.MENU,
+            bestScore = bestScore,
+            completedLevels = completedLevels,
+            soundEnabled = soundEnabled,
+            levelTheme = LevelTheme.ABYSS_CITADEL,
+            platforms = platforms,
+            scenery = scenery,
+            dragon = dragon,
+            camera = Camera3DState(
+                eyeX = 5.5f, eyeY = 4.6f, eyeZ = 6.5f,
+                targetX = 0f, targetY = 2.5f, targetZ = -4f
+            )
+        )
+    }
+
+    fun stepIntroScene(state: GameUiState, rawDt: Float): GameUiState {
+        val dt = rawDt.coerceIn(0.001f, 0.033f)
+        val t = state.introTime + dt
+
+        val dx = sin(t * 0.7f) * 3.4f
+        val dy = 2.6f + sin(t * 1.6f) * 0.75f
+        val dz = -4.5f + cos(t * 0.7f) * 2.2f
+        val vx = cos(t * 0.7f) * 2.4f
+        val vz = -sin(t * 0.7f) * 1.5f
+        val yaw = Math.toDegrees(atan2(-vx.toDouble(), -vz.toDouble())).toFloat()
+
+        val orbitAngle = t * 0.32f
+        val eyeX = dx + sin(orbitAngle) * 7.8f
+        val eyeZ = dz + cos(orbitAngle) * 7.8f
+        val eyeY = dy + 1.8f + sin(t * 0.5f) * 0.4f
+
+        val particles = state.particles.mapNotNull { p ->
+            val nl = p.life - dt
+            if (nl <= 0f) null
+            else p.copy(x = p.x + p.vx * dt, y = p.y + p.vy * dt, z = p.z + p.vz * dt, life = nl)
+        }.toMutableList()
+
+        if (particles.size < 45 && Random.nextFloat() < 0.45f) {
+            particles += Particle3D(
+                x = dx + (Random.nextFloat() - 0.5f) * 14f,
+                y = -0.5f + Random.nextFloat() * 3f,
+                z = dz + (Random.nextFloat() - 0.5f) * 14f,
+                vx = (Random.nextFloat() - 0.5f) * 0.8f,
+                vy = 1.1f + Random.nextFloat() * 1.4f,
+                vz = (Random.nextFloat() - 0.5f) * 0.8f,
+                size = 0.16f + Random.nextFloat() * 0.15f,
+                life = 2.2f,
+                maxLife = 2.2f,
+                colorArgb = if (Random.nextBoolean()) 0xFFFF7A1A else 0xFFFFC845
+            )
+        }
+
+        return state.copy(
+            introTime = t,
+            dragon = state.dragon.copy(
+                x = dx, y = dy, z = dz,
+                yawDeg = yaw,
+                wingPhase = t * 9.5f,
+                jawOpen = if (sin(t * 2.2f) > 0.7f) 0.2f else 0f
+            ),
+            camera = state.camera.copy(
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                targetX = dx, targetY = dy + 0.6f, targetZ = dz
+            ),
+            particles = particles
+        )
+    }
+
+    fun startLevel(
+        levelNumber: Int,
+        prevScore: Int,
+        soundEnabled: Boolean,
+        bestScore: Int,
+        completedLevels: Set<Int>
+    ): GameUiState {
         val config = LevelData.getLevel(levelNumber)
         currentConfig = config
         flameTickTimer = 0f
         bossFlameTickTimer = 0f
 
-        val boss = if (config.hasBoss) {
-            BossState(
-                name = "Malakor, Señor del Abismo",
-                active = false,
-                defeated = false,
-                x = 0f,
-                y = 0f,
-                z = -102f,
-                yawDeg = 180f,
-                hp = 950,
-                maxHp = 950
-            )
-        } else null
+        val boss = BossState(
+            name = config.bossName,
+            element = config.bossElement,
+            difficultyTier = config.difficultyTier,
+            active = false,
+            defeated = false,
+            x = 0f,
+            y = 0f,
+            z = config.bossArenaCenterZ - 8f,
+            targetCrushZ = config.bossArenaCenterZ - 8f,
+            yawDeg = 180f,
+            hp = config.bossMaxHp,
+            maxHp = config.bossMaxHp
+        )
 
         val dragon = DragonState(
             x = config.spawnX,
@@ -74,10 +170,14 @@ class GameEngine(private val sfx: SoundEffects) {
         return GameUiState(
             phase = GamePhase.PLAYING,
             currentLevel = levelNumber,
+            completedLevels = completedLevels,
             levelTitle = config.title,
             levelTheme = config.theme,
             score = prevScore,
             bestScore = max(bestScore, prevScore),
+            bossGateZ = config.bossGateZ,
+            gateKillsRequired = config.gateKillsRequired,
+            gateUnlocked = false,
             soundEnabled = soundEnabled,
             camera = computeCamera(dragon, Camera3DState(), null, 1f),
             dragon = dragon,
@@ -87,11 +187,8 @@ class GameEngine(private val sfx: SoundEffects) {
             enemies = config.initialEnemies,
             pickups = config.initialPickups,
             boss = boss,
-            portalX = config.portalX,
-            portalY = config.portalY,
-            portalZ = config.portalZ,
-            bannerMessage = config.title,
-            bannerTimer = 2.6f
+            bannerMessage = config.subtitle,
+            bannerTimer = 3.2f
         )
     }
 
@@ -103,12 +200,7 @@ class GameEngine(private val sfx: SoundEffects) {
                 sfx.playJump()
                 val burst = spawnBurst(d.x, d.y + 0.1f, d.z, 8, 0xFFFFB74D)
                 state.copy(
-                    dragon = d.copy(
-                        vy = 13.8f,
-                        onGround = false,
-                        jumpsRemaining = 1,
-                        isCrushing = false
-                    ),
+                    dragon = d.copy(vy = 13.8f, onGround = false, jumpsRemaining = 1, isCrushing = false),
                     particles = (state.particles + burst).takeLast(280)
                 )
             }
@@ -116,12 +208,7 @@ class GameEngine(private val sfx: SoundEffects) {
                 sfx.playFlap()
                 val burst = spawnBurst(d.x, d.y + 0.4f, d.z, 12, 0xFFFF7A1A)
                 state.copy(
-                    dragon = d.copy(
-                        vy = 12.2f,
-                        jumpsRemaining = d.jumpsRemaining - 1,
-                        isCrushing = false,
-                        wingPhase = 0f
-                    ),
+                    dragon = d.copy(vy = 12.2f, jumpsRemaining = d.jumpsRemaining - 1, isCrushing = false, wingPhase = 0f),
                     particles = (state.particles + burst).takeLast(280)
                 )
             }
@@ -134,13 +221,7 @@ class GameEngine(private val sfx: SoundEffects) {
         val d = state.dragon
         if (d.onGround || d.isCrushing || d.crushCooldown > 0f) return state
         return state.copy(
-            dragon = d.copy(
-                isCrushing = true,
-                vy = -26f,
-                vx = d.vx * 0.35f,
-                vz = d.vz * 0.35f,
-                crushCooldown = 0.42f
-            ),
+            dragon = d.copy(isCrushing = true, vy = -26f, vx = d.vx * 0.35f, vz = d.vz * 0.35f, crushCooldown = 0.42f),
             particles = (state.particles + spawnBurst(d.x, d.y + 0.8f, d.z, 10, 0xFFFFD54F)).takeLast(280)
         )
     }
@@ -156,12 +237,9 @@ class GameEngine(private val sfx: SoundEffects) {
         var dirY = 0f
         var dirZ = -cos(yawRad).toFloat()
 
-        // Gentle 3D soft-lock onto the nearest enemy/boss roughly in front of the dragon
         var bestScore = Float.MAX_VALUE
         val candidates = mutableListOf<Triple<Float, Float, Float>>()
-        for (e in state.enemies) {
-            candidates += Triple(e.x, e.y + e.height * 0.5f, e.z)
-        }
+        for (e in state.enemies) candidates += Triple(e.x, e.y + e.height * 0.5f, e.z)
         state.boss?.takeIf { it.active && !it.defeated }?.let { b ->
             candidates += Triple(b.x, b.y + b.height * 0.5f, b.z)
         }
@@ -187,16 +265,10 @@ class GameEngine(private val sfx: SoundEffects) {
 
         val proj = Projectile3D(
             id = genId(),
-            x = spawnX,
-            y = spawnY,
-            z = spawnZ,
-            vx = dirX * 22f,
-            vy = dirY * 22f,
-            vz = dirZ * 22f,
-            radius = 0.42f,
-            damage = 32,
-            owner = ProjectileOwner.PLAYER,
-            kind = ProjectileKind.DRAGON_FIREBALL
+            x = spawnX, y = spawnY, z = spawnZ,
+            vx = dirX * 22f, vy = dirY * 22f, vz = dirZ * 22f,
+            radius = 0.42f, damage = 32,
+            owner = ProjectileOwner.PLAYER, kind = ProjectileKind.DRAGON_FIREBALL
         )
         return state.copy(
             dragon = d.copy(shootCooldown = 0.22f, jawOpen = 0.24f),
@@ -222,11 +294,8 @@ class GameEngine(private val sfx: SoundEffects) {
             val nl = p.life - dt
             if (nl <= 0f) null
             else p.copy(
-                x = p.x + p.vx * dt,
-                y = p.y + p.vy * dt,
-                z = p.z + p.vz * dt,
-                vy = p.vy - 5.5f * dt,
-                life = nl
+                x = p.x + p.vx * dt, y = p.y + p.vy * dt, z = p.z + p.vz * dt,
+                vy = p.vy - 5.5f * dt, life = nl
             )
         }.toMutableList()
 
@@ -242,7 +311,7 @@ class GameEngine(private val sfx: SoundEffects) {
         var bannerTimer = max(0f, state.bannerTimer - dt)
         if (bannerTimer <= 0f) bannerMessage = null
 
-        // 1. Update 3D Dragon Movement relative to camera orbit
+        // 1. Update Dragon
         var d = state.dragon
         val orbitRad = Math.toRadians(state.camera.orbitYawDeg.toDouble())
         val camFwdX = -sin(orbitRad).toFloat()
@@ -258,12 +327,11 @@ class GameEngine(private val sfx: SoundEffects) {
             wishZ /= wishMag
         }
 
-        val maxSpeed = 10.5f
-        val targetVx = wishX * maxSpeed
-        val targetVz = wishZ * maxSpeed
+        val chillMult = if (d.chillTimer > 0f) 0.65f else 1f
+        val maxSpeed = 10.5f * chillMult
         val accel = if (d.onGround) 58f else 38f
-        var newVx = moveToward(d.vx, targetVx, accel * dt)
-        var newVz = moveToward(d.vz, targetVz, accel * dt)
+        var newVx = moveToward(d.vx, wishX * maxSpeed, accel * dt)
+        var newVz = moveToward(d.vz, wishZ * maxSpeed, accel * dt)
 
         val newYaw = if (wishMag > 0.12f) {
             val desiredYaw = Math.toDegrees(atan2(-wishX.toDouble(), -wishZ.toDouble())).toFloat()
@@ -278,15 +346,23 @@ class GameEngine(private val sfx: SoundEffects) {
         }
 
         val prevY = d.y
-        val arenaMinZ = if (state.boss?.active == true && currentConfig.bossArenaCenterZ != null) {
-            currentConfig.bossArenaCenterZ!! + 21f
+        val arenaMaxZ = if (state.boss?.active == true) {
+            currentConfig.bossGateZ - 1.5f
         } else currentConfig.maxZ
 
         var newX = (d.x + newVx * dt).coerceIn(currentConfig.minX, currentConfig.maxX)
-        var newZ = (d.z + newVz * dt).coerceIn(currentConfig.minZ, arenaMinZ)
+        var newZ = (d.z + newVz * dt).coerceIn(currentConfig.minZ, arenaMaxZ)
+        val gateBarrierZ = state.bossGateZ + 1.6f
+        if (!state.gateUnlocked && newZ < gateBarrierZ) {
+            newZ = gateBarrierZ
+            if (inputs.moveForward > 0.1f) {
+                val remainingKills = max(1, state.gateKillsRequired - enemiesDefeated)
+                bannerMessage = "Puerta sellada: derrota $remainingKills monstruos"
+                bannerTimer = 1.6f
+            }
+        }
         var newY = d.y + newVy * dt
 
-        // 3D Platform Collisions (landing on topY)
         var onGround = false
         var landedFromCrush = false
         var landedTopY = 0f
@@ -311,21 +387,12 @@ class GameEngine(private val sfx: SoundEffects) {
             }
         }
 
-        // Flame Breath Energy
         val wantsFlame = inputs.breatheFire && d.fireEnergy > 3f
-        val newFireEnergy = if (wantsFlame) {
-            max(0f, d.fireEnergy - 28f * dt)
-        } else {
-            min(d.maxFireEnergy, d.fireEnergy + 20f * dt)
-        }
+        val newFireEnergy = if (wantsFlame) max(0f, d.fireEnergy - 28f * dt) else min(d.maxFireEnergy, d.fireEnergy + 20f * dt)
 
         d = d.copy(
-            x = newX,
-            y = newY,
-            z = newZ,
-            vx = newVx,
-            vy = newVy,
-            vz = newVz,
+            x = newX, y = newY, z = newZ,
+            vx = newVx, vy = newVy, vz = newVz,
             yawDeg = newYaw,
             onGround = onGround,
             jumpsRemaining = if (onGround) 2 else d.jumpsRemaining,
@@ -334,6 +401,7 @@ class GameEngine(private val sfx: SoundEffects) {
             fireEnergy = newFireEnergy,
             shootCooldown = max(0f, d.shootCooldown - dt),
             invulnTimer = max(0f, d.invulnTimer - dt),
+            chillTimer = max(0f, d.chillTimer - dt),
             crushCooldown = max(0f, d.crushCooldown - dt),
             jawOpen = if (wantsFlame) 0.25f else max(0f, d.jawOpen - dt),
             wingPhase = d.wingPhase + dt * (if (onGround) 4.5f else 11.5f)
@@ -345,27 +413,17 @@ class GameEngine(private val sfx: SoundEffects) {
             if (nl <= 0f || nr > sw.maxRadius) null else sw.copy(currentRadius = nr, life = nl)
         }.toMutableList()
 
-        // Dragon Ground Crush Shockwave Ring!
         if (landedFromCrush) {
             sfx.playCrushSlam()
             screenShake = max(screenShake, 0.85f)
             shockwaves += ShockwaveRing3D(
-                id = genId(),
-                x = d.x,
-                y = landedTopY + 0.08f,
-                z = d.z,
-                currentRadius = 0.8f,
-                maxRadius = 6.8f,
-                expandSpeed = 12f,
-                damage = 40,
-                fromPlayer = true,
-                life = 0.6f,
-                colorArgb = 0xFFFFB300
+                id = genId(), x = d.x, y = landedTopY + 0.08f, z = d.z,
+                currentRadius = 0.8f, maxRadius = 6.8f, expandSpeed = 12f,
+                damage = 40, fromPlayer = true, life = 0.6f, colorArgb = 0xFFFFB300
             )
             particles += spawnBurst(d.x, landedTopY + 0.2f, d.z, 20, 0xFFFF9800)
         }
 
-        // Emit 3D Flame Breath Cone Particles
         val dYawRad = Math.toRadians(d.yawDeg.toDouble())
         val dDirX = -sin(dYawRad).toFloat()
         val dDirZ = -cos(dYawRad).toFloat()
@@ -376,20 +434,14 @@ class GameEngine(private val sfx: SoundEffects) {
             val mouthZ = d.z + dDirZ * 1.15f
             repeat(3) {
                 val spd = 11f + Random.nextFloat() * 6f
-                val spreadX = (Random.nextFloat() - 0.5f) * 4.5f
-                val spreadZ = (Random.nextFloat() - 0.5f) * 4.5f
-                val col = if (Random.nextBoolean()) 0xFFFF6D00 else 0xFFFFD54F
                 particles += Particle3D(
-                    x = mouthX,
-                    y = mouthY + (Random.nextFloat() - 0.5f) * 0.25f,
-                    z = mouthZ,
-                    vx = dDirX * spd + spreadX,
+                    x = mouthX, y = mouthY + (Random.nextFloat() - 0.5f) * 0.25f, z = mouthZ,
+                    vx = dDirX * spd + (Random.nextFloat() - 0.5f) * 4.5f,
                     vy = (Random.nextFloat() - 0.3f) * 2.2f,
-                    vz = dDirZ * spd + spreadZ,
+                    vz = dDirZ * spd + (Random.nextFloat() - 0.5f) * 4.5f,
                     size = 0.26f + Random.nextFloat() * 0.2f,
-                    life = 0.34f,
-                    maxLife = 0.34f,
-                    colorArgb = col
+                    life = 0.34f, maxLife = 0.34f,
+                    colorArgb = if (Random.nextBoolean()) 0xFFFF6D00 else 0xFFFFD54F
                 )
             }
         }
@@ -400,16 +452,13 @@ class GameEngine(private val sfx: SoundEffects) {
             else {
                 val grav = if (pr.kind == ProjectileKind.SALAMANDER_EMBER) -9.5f * dt else 0f
                 pr.copy(
-                    x = pr.x + pr.vx * dt,
-                    y = pr.y + pr.vy * dt,
-                    z = pr.z + pr.vz * dt,
-                    vy = pr.vy + grav,
-                    life = nl
+                    x = pr.x + pr.vx * dt, y = pr.y + pr.vy * dt, z = pr.z + pr.vz * dt,
+                    vy = pr.vy + grav, life = nl
                 )
             }
         }.toMutableList()
 
-        // 2. Update 3D Enemies
+        // 2. Update Enemies
         val updatedEnemies = mutableListOf<Enemy>()
         val spawnedPickups = state.pickups.toMutableList()
 
@@ -435,17 +484,9 @@ class GameEngine(private val sfx: SoundEffects) {
                     var evz = e.vz
                     if (inAggro) {
                         when {
-                            distXZ < 4.5f -> {
-                                evx = -dirToDragonX * 3.8f
-                                evz = -dirToDragonZ * 3.8f
-                            }
-                            distXZ > 9.5f -> {
-                                evx = dirToDragonX * 3.4f
-                                evz = dirToDragonZ * 3.4f
-                            }
-                            else -> {
-                                evx = 0f; evz = 0f
-                            }
+                            distXZ < 4.5f -> { evx = -dirToDragonX * 3.8f; evz = -dirToDragonZ * 3.8f }
+                            distXZ > 9.5f -> { evx = dirToDragonX * 3.4f; evz = dirToDragonZ * 3.4f }
+                            else -> { evx = 0f; evz = 0f }
                         }
                     } else {
                         val angle = e.animPhase * 0.25f
@@ -461,15 +502,9 @@ class GameEngine(private val sfx: SoundEffects) {
                         val dy = (d.y + d.height * 0.5f) - sy
                         val dist3 = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.1f)
                         projectiles += Projectile3D(
-                            id = genId(),
-                            x = sx, y = sy, z = sz,
-                            vx = (dx / dist3) * 14f,
-                            vy = (dy / dist3) * 14f,
-                            vz = (dz / dist3) * 14f,
-                            radius = 0.28f,
-                            damage = 14,
-                            owner = ProjectileOwner.ENEMY,
-                            kind = ProjectileKind.GOBLIN_BOLT
+                            id = genId(), x = sx, y = sy, z = sz,
+                            vx = (dx / dist3) * 14f, vy = (dy / dist3) * 14f, vz = (dz / dist3) * 14f,
+                            radius = 0.28f, damage = 14, owner = ProjectileOwner.ENEMY, kind = ProjectileKind.GOBLIN_BOLT
                         )
                         if (e.onGround && Random.nextFloat() < 0.45f) evy = 10.5f
                         timer = 1.65f
@@ -486,11 +521,8 @@ class GameEngine(private val sfx: SoundEffects) {
                     var crushing = e.isJumpingCrush
 
                     if (inAggro && e.onGround && !crushing && timer <= 0f && distXZ < 11f) {
-                        evy = 14.5f
-                        evx = dirToDragonX * 7.2f
-                        evz = dirToDragonZ * 7.2f
-                        crushing = true
-                        timer = 2.5f
+                        evy = 14.5f; evx = dirToDragonX * 7.2f; evz = dirToDragonZ * 7.2f
+                        crushing = true; timer = 2.5f
                     }
                     val wasOnGround = e.onGround
                     e = moveEnemy3D(e.copy(vx = evx, vy = evy, vz = evz, yawDeg = yaw, actionTimer = timer, isJumpingCrush = crushing), state.platforms, dt, !inAggro)
@@ -498,8 +530,7 @@ class GameEngine(private val sfx: SoundEffects) {
                         e = e.copy(isJumpingCrush = false, vx = 0f, vz = 0f)
                         screenShake = max(screenShake, 0.55f)
                         shockwaves += ShockwaveRing3D(
-                            id = genId(),
-                            x = e.x, y = e.y + 0.08f, z = e.z,
+                            id = genId(), x = e.x, y = e.y + 0.08f, z = e.z,
                             currentRadius = 0.7f, maxRadius = 5.4f, expandSpeed = 9.5f,
                             damage = 18, fromPlayer = false, life = 0.55f, colorArgb = 0xFFFF5252
                         )
@@ -527,30 +558,18 @@ class GameEngine(private val sfx: SoundEffects) {
                             val dy = (d.y + 0.7f) - sy
                             val dist3 = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.1f)
                             projectiles += Projectile3D(
-                                id = genId(),
-                                x = sx, y = sy, z = sz,
-                                vx = (dx / dist3) * 12.5f,
-                                vy = (dy / dist3) * 12.5f,
-                                vz = (dz / dist3) * 12.5f,
-                                radius = 0.32f,
-                                damage = 15,
-                                owner = ProjectileOwner.ENEMY,
-                                kind = ProjectileKind.IMP_FIRE
+                                id = genId(), x = sx, y = sy, z = sz,
+                                vx = (dx / dist3) * 12.5f, vy = (dy / dist3) * 12.5f, vz = (dz / dist3) * 12.5f,
+                                radius = 0.32f, damage = 15, owner = ProjectileOwner.ENEMY, kind = ProjectileKind.IMP_FIRE
                             )
                         }
                     }
                     if (breathing && inAggro) {
                         particles += Particle3D(
-                            x = ex + dirToDragonX * 0.9f,
-                            y = hoverY + 0.65f,
-                            z = ez + dirToDragonZ * 0.9f,
-                            vx = dirToDragonX * 8f + (Random.nextFloat() - 0.5f) * 2f,
-                            vy = -0.5f,
+                            x = ex + dirToDragonX * 0.9f, y = hoverY + 0.65f, z = ez + dirToDragonZ * 0.9f,
+                            vx = dirToDragonX * 8f + (Random.nextFloat() - 0.5f) * 2f, vy = -0.5f,
                             vz = dirToDragonZ * 8f + (Random.nextFloat() - 0.5f) * 2f,
-                            size = 0.25f,
-                            life = 0.28f,
-                            maxLife = 0.28f,
-                            colorArgb = 0xFFFF5722
+                            size = 0.25f, life = 0.28f, maxLife = 0.28f, colorArgb = 0xFFFF5722
                         )
                         if (d.invulnTimer <= 0f && distXZ < 4.3f && abs(d.y - hoverY) < 1.8f) {
                             d = damageDragon(d, 10, -dirToDragonX, -dirToDragonZ, particles, floatingTexts)
@@ -572,17 +591,9 @@ class GameEngine(private val sfx: SoundEffects) {
                         for (off in listOf(-0.22f, 0.22f)) {
                             val a = baseAngle + off
                             projectiles += Projectile3D(
-                                id = genId(),
-                                x = e.x + sin(a) * 0.9f,
-                                y = e.y + 0.7f,
-                                z = e.z + cos(a) * 0.9f,
-                                vx = sin(a) * 10.5f,
-                                vy = 4.2f,
-                                vz = cos(a) * 10.5f,
-                                radius = 0.3f,
-                                damage = 14,
-                                owner = ProjectileOwner.ENEMY,
-                                kind = ProjectileKind.SALAMANDER_EMBER
+                                id = genId(), x = e.x + sin(a) * 0.9f, y = e.y + 0.7f, z = e.z + cos(a) * 0.9f,
+                                vx = sin(a) * 10.5f, vy = 4.2f, vz = cos(a) * 10.5f,
+                                radius = 0.3f, damage = 14, owner = ProjectileOwner.ENEMY, kind = ProjectileKind.SALAMANDER_EMBER
                             )
                         }
                         timer = 1.7f
@@ -591,7 +602,6 @@ class GameEngine(private val sfx: SoundEffects) {
                 }
             }
 
-            // Dragon Crush hitting Enemy in 3D
             if (d.isCrushing && cylindersOverlap(d.x, d.y, d.z, d.radius + 0.45f, d.height + 0.4f, e.x, e.y, e.z, e.radius + 0.3f, e.height)) {
                 val dmg = 60
                 e = e.copy(hp = e.hp - dmg, hitFlashTimer = 0.16f)
@@ -602,9 +612,8 @@ class GameEngine(private val sfx: SoundEffects) {
                 floatingTexts += FloatingText3D(genId(), e.x, e.y + e.height + 0.5f, e.z, "¡APLASTADO -$dmg!", 0xFFFFD54F)
             }
 
-            if (e.hp > 0) {
-                updatedEnemies += e
-            } else {
+            if (e.hp > 0) updatedEnemies += e
+            else {
                 score += if (e.type == EnemyType.CRUSHER_GOLEM) 200 else 120
                 enemiesDefeated += 1
                 particles += spawnBurst(e.x, e.y + 0.8f, e.z, 20, 0xFFFF6D00)
@@ -615,10 +624,9 @@ class GameEngine(private val sfx: SoundEffects) {
             }
         }
 
-        // 3. Flame Breath 3D Cone Damage
+        // 3. Flame Breath Cone
         if (d.isBreathingFire) {
             flameTickTimer -= dt
-            // Melt enemy projectiles in 3D cone
             projectiles.removeAll { pr ->
                 pr.owner != ProjectileOwner.PLAYER && isInsideFlameCone(d.x, d.y, d.z, dDirX, dDirZ, 7.2f, 0.45f, pr.x, pr.y, pr.z)
             }
@@ -646,22 +654,26 @@ class GameEngine(private val sfx: SoundEffects) {
             }
         }
 
-        // 4. Update 3D Final Boss (Malakor)
+        // 4. Update Elemental Boss for ALL 5 levels!
         var boss = state.boss
         if (boss != null && !boss.defeated) {
-            val arenaCenterZ = currentConfig.bossArenaCenterZ ?: -96f
-            if (!boss.active && d.z <= arenaCenterZ + 20f) {
-                boss = boss.copy(active = true, action = BossAction.STALKING, actionTimer = 1.2f)
+            val arenaCenterZ = currentConfig.bossArenaCenterZ
+            if (!boss.active && state.gateUnlocked && d.z <= arenaCenterZ + 22f) {
+                boss = boss.copy(active = true, action = BossAction.STALKING, actionTimer = 1.15f)
                 sfx.playBossRoar()
-                bannerMessage = "¡Malakor, Señor del Abismo!"
+                bannerMessage = "¡${boss.name}!"
                 bannerTimer = 2.8f
                 screenShake = 0.7f
             }
 
             if (boss.active) {
+                val tier = boss.difficultyTier
+                val tierSpeedMult = 0.85f + tier * 0.14f
+                val tierDmgBonus = (tier - 1) * 3
+
                 boss = boss.copy(
                     hitFlashTimer = max(0f, boss.hitFlashTimer - dt),
-                    wingPhase = boss.wingPhase + dt * (if (boss.enraged) 10f else 6.5f),
+                    wingPhase = boss.wingPhase + dt * (if (boss.enraged) 10.5f else 6.5f),
                     enraged = boss.hp <= boss.maxHp / 2
                 )
                 val dx = d.x - boss.x
@@ -670,26 +682,28 @@ class GameEngine(private val sfx: SoundEffects) {
                 val dirX = dx / distXZ
                 val dirZ = dz / distXZ
                 val toDragonYaw = Math.toDegrees(atan2(-dirX.toDouble(), -dirZ.toDouble())).toFloat()
-                val speedMult = if (boss.enraged) 1.3f else 1f
+                val enrageMult = if (boss.enraged) 1.28f else 1f
+                val speedMult = tierSpeedMult * enrageMult
 
                 when (boss.action) {
                     BossAction.IDLE, BossAction.STALKING -> {
-                        val bx = (boss.x + dirX * 4.2f * speedMult * dt).coerceIn(-13.5f, 13.5f)
-                        val bz = (boss.z + dirZ * 4.2f * speedMult * dt).coerceIn(arenaCenterZ - 17f, arenaCenterZ + 17f)
+                        val bx = (boss.x + dirX * 3.8f * speedMult * dt).coerceIn(-16f, 16f)
+                        val bz = (boss.z + dirZ * 3.8f * speedMult * dt).coerceIn(arenaCenterZ - 18f, arenaCenterZ + 18f)
                         val timer = boss.actionTimer - dt
                         boss = boss.copy(x = bx, z = bz, yawDeg = rotateTowardDeg(boss.yawDeg, toDragonYaw, 220f * dt), actionTimer = timer)
                         if (timer <= 0f) {
-                            boss = when (Random.nextInt(4)) {
+                            val movePick = Random.nextInt(4)
+                            boss = when (movePick) {
                                 0 -> boss.copy(
                                     action = BossAction.SHOOTING_VOLLEY,
-                                    shotsRemainingInVolley = if (boss.enraged) 5 else 3,
+                                    shotsRemainingInVolley = (2 + tier / 2) + if (boss.enraged) 2 else 0,
                                     volleyInterval = 0.05f
                                 )
                                 1 -> {
                                     sfx.playBossRoar()
                                     boss.copy(
                                         action = BossAction.FLAME_SWEEP_WINDUP,
-                                        actionTimer = 0.72f,
+                                        actionTimer = (0.78f - tier * 0.04f).coerceAtLeast(0.52f),
                                         sweepStartYaw = toDragonYaw - 55f
                                     )
                                 }
@@ -699,19 +713,19 @@ class GameEngine(private val sfx: SoundEffects) {
                                         action = BossAction.JUMP_CRUSH_ASCEND,
                                         vy = 18f,
                                         onGround = false,
-                                        targetCrushX = d.x.coerceIn(-13f, 13f),
-                                        targetCrushZ = d.z.coerceIn(arenaCenterZ - 16f, arenaCenterZ + 16f),
-                                        actionTimer = 0.85f
+                                        targetCrushX = d.x.coerceIn(-16f, 16f),
+                                        targetCrushZ = d.z.coerceIn(arenaCenterZ - 18f, arenaCenterZ + 18f),
+                                        actionTimer = 0.82f
                                     )
                                 }
                                 else -> {
                                     sfx.playBossRoar()
                                     boss.copy(
                                         action = BossAction.CHARGE_DASH,
-                                        vx = dirX * 16f * speedMult,
-                                        vz = dirZ * 16f * speedMult,
+                                        vx = dirX * 14f * speedMult,
+                                        vz = dirZ * 14f * speedMult,
                                         yawDeg = toDragonYaw,
-                                        actionTimer = 0.85f
+                                        actionTimer = 0.8f
                                     )
                                 }
                             }
@@ -723,7 +737,9 @@ class GameEngine(private val sfx: SoundEffects) {
                         var shots = boss.shotsRemainingInVolley
                         if (interval <= 0f && shots > 0) {
                             val baseYaw = Math.toRadians(toDragonYaw.toDouble())
-                            val fan = if (boss.enraged) listOf(-0.28, 0.0, 0.28) else listOf(-0.18, 0.18)
+                            val fan = if (boss.enraged || tier >= 4) listOf(-0.26, 0.0, 0.26) else listOf(-0.16, 0.16)
+                            val projKind = bossProjectileKind(boss.element, shots)
+                            val projSpeed = 13.5f + tier * 1.4f
                             for (off in fan) {
                                 val a = baseYaw + off
                                 val ox = -sin(a).toFloat()
@@ -733,18 +749,18 @@ class GameEngine(private val sfx: SoundEffects) {
                                     x = boss.x + ox * 2.2f,
                                     y = boss.y + 1.9f,
                                     z = boss.z + oz * 2.2f,
-                                    vx = ox * 15.5f,
+                                    vx = ox * projSpeed,
                                     vy = ((d.y + 0.7f) - (boss.y + 1.9f)) * 0.7f,
-                                    vz = oz * 15.5f,
-                                    radius = 0.52f,
-                                    damage = 16,
+                                    vz = oz * projSpeed,
+                                    radius = if (projKind == ProjectileKind.BOSS_WIND_GUST) 0.65f else 0.5f,
+                                    damage = 12 + tierDmgBonus,
                                     owner = ProjectileOwner.BOSS,
-                                    kind = ProjectileKind.BOSS_HELL_ORB
+                                    kind = projKind
                                 )
                             }
                             sfx.playFireball()
                             shots -= 1
-                            interval = if (boss.enraged) 0.34f else 0.46f
+                            interval = (0.48f - tier * 0.04f).coerceAtLeast(0.26f)
                         }
                         boss = boss.copy(
                             yawDeg = rotateTowardDeg(boss.yawDeg, toDragonYaw, 260f * dt),
@@ -752,22 +768,23 @@ class GameEngine(private val sfx: SoundEffects) {
                             volleyInterval = interval
                         )
                         if (shots <= 0 && interval <= -0.25f) {
-                            boss = boss.copy(action = BossAction.STALKING, actionTimer = if (boss.enraged) 0.9f else 1.2f)
+                            boss = boss.copy(action = BossAction.STALKING, actionTimer = if (boss.enraged) 0.85f else 1.25f)
                         }
                     }
 
                     BossAction.FLAME_SWEEP_WINDUP -> {
                         val timer = boss.actionTimer - dt
                         val bYawRad = Math.toRadians(boss.yawDeg.toDouble())
+                        val windColor = bossSweepColor(boss.element, boss.enraged, alt = false)
                         particles += spawnBurst(
                             boss.x - sin(bYawRad).toFloat() * 2.1f,
                             boss.y + 2.0f,
                             boss.z - cos(bYawRad).toFloat() * 2.1f,
                             2,
-                            0xFFAB47BC
+                            windColor
                         )
                         boss = if (timer <= 0f) {
-                            boss.copy(action = BossAction.FLAME_SWEEP, actionTimer = 1.4f, yawDeg = boss.sweepStartYaw)
+                            boss.copy(action = BossAction.FLAME_SWEEP, actionTimer = 1.35f, yawDeg = boss.sweepStartYaw)
                         } else {
                             boss.copy(actionTimer = timer, yawDeg = rotateTowardDeg(boss.yawDeg, boss.sweepStartYaw, 240f * dt))
                         }
@@ -783,17 +800,13 @@ class GameEngine(private val sfx: SoundEffects) {
                         val mouthY = boss.y + 1.6f
                         val mouthZ = boss.z + bDirZ * 2.1f
                         repeat(4) {
+                            val col = bossSweepColor(boss.element, boss.enraged, alt = Random.nextBoolean())
                             particles += Particle3D(
-                                x = mouthX,
-                                y = mouthY + (Random.nextFloat() - 0.5f) * 0.4f,
-                                z = mouthZ,
+                                x = mouthX, y = mouthY + (Random.nextFloat() - 0.5f) * 0.45f, z = mouthZ,
                                 vx = bDirX * 15f + (Random.nextFloat() - 0.5f) * 3f,
                                 vy = (Random.nextFloat() - 0.5f) * 2f,
                                 vz = bDirZ * 15f + (Random.nextFloat() - 0.5f) * 3f,
-                                size = 0.45f,
-                                life = 0.42f,
-                                maxLife = 0.42f,
-                                colorArgb = if (boss.enraged) 0xFFD500F9 else 0xFFFF3D00
+                                size = 0.45f, life = 0.42f, maxLife = 0.42f, colorArgb = col
                             )
                         }
                         bossFlameTickTimer -= dt
@@ -801,7 +814,8 @@ class GameEngine(private val sfx: SoundEffects) {
                             isInsideFlameCone(boss.x, boss.y, boss.z, bDirX, bDirZ, 12.5f, 0.72f, d.x, d.y + 0.6f, d.z)
                         ) {
                             bossFlameTickTimer = 0.35f
-                            d = damageDragon(d, 18, bDirX, bDirZ, particles, floatingTexts)
+                            d = damageDragon(d, 14 + tierDmgBonus, bDirX, bDirZ, particles, floatingTexts)
+                            if (boss.element == BossElement.ICE_FROST) d = d.copy(chillTimer = 1.4f)
                             screenShake = max(screenShake, 0.55f)
                         }
                         boss = if (timer <= 0f) {
@@ -830,13 +844,13 @@ class GameEngine(private val sfx: SoundEffects) {
                         if (nextY <= 0f) {
                             sfx.playCrushSlam()
                             screenShake = 1.1f
+                            val waveColor = bossSweepColor(boss.element, boss.enraged, alt = false)
                             shockwaves += ShockwaveRing3D(
-                                id = genId(),
-                                x = boss.x, y = 0.1f, z = boss.z,
-                                currentRadius = 1.5f, maxRadius = 21f, expandSpeed = 14f * speedMult,
-                                damage = 24, fromPlayer = false, life = 1.45f, colorArgb = 0xFFE040FB
+                                id = genId(), x = boss.x, y = 0.1f, z = boss.z,
+                                currentRadius = 1.5f, maxRadius = 21f, expandSpeed = 13f * speedMult,
+                                damage = 18 + tierDmgBonus, fromPlayer = false, life = 1.45f, colorArgb = waveColor
                             )
-                            particles += spawnBurst(boss.x, 0.3f, boss.z, 28, 0xFFFF5722)
+                            particles += spawnBurst(boss.x, 0.3f, boss.z, 28, waveColor)
                             boss = boss.copy(
                                 y = 0f, vy = 0f, onGround = true,
                                 action = BossAction.STALKING,
@@ -849,18 +863,17 @@ class GameEngine(private val sfx: SoundEffects) {
 
                     BossAction.CHARGE_DASH -> {
                         val timer = boss.actionTimer - dt
-                        val bx = (boss.x + boss.vx * dt).coerceIn(-13.5f, 13.5f)
-                        val bz = (boss.z + boss.vz * dt).coerceIn(arenaCenterZ - 17f, arenaCenterZ + 17f)
-                        particles += spawnBurst(boss.x, boss.y + 0.5f, boss.z, 2, 0xFFFF6D00)
+                        val bx = (boss.x + boss.vx * dt).coerceIn(-16f, 16f)
+                        val bz = (boss.z + boss.vz * dt).coerceIn(arenaCenterZ - 18f, arenaCenterZ + 18f)
+                        particles += spawnBurst(boss.x, boss.y + 0.5f, boss.z, 2, bossSweepColor(boss.element, boss.enraged, alt = true))
                         boss = if (timer <= 0f) {
-                            boss.copy(x = bx, z = bz, vx = 0f, vz = 0f, action = BossAction.STALKING, actionTimer = 1.1f)
+                            boss.copy(x = bx, z = bz, vx = 0f, vz = 0f, action = BossAction.STALKING, actionTimer = 1.05f)
                         } else {
                             boss.copy(x = bx, z = bz, actionTimer = timer)
                         }
                     }
                 }
 
-                // Dragon Crush hitting Boss
                 if (d.isCrushing && cylindersOverlap(d.x, d.y, d.z, d.radius + 0.5f, d.height + 0.5f, boss.x, boss.y, boss.z, boss.radius + 0.3f, boss.height)) {
                     val dmg = 75
                     boss = boss.copy(hp = boss.hp - dmg, hitFlashTimer = 0.16f)
@@ -871,7 +884,6 @@ class GameEngine(private val sfx: SoundEffects) {
                     floatingTexts += FloatingText3D(genId(), boss.x, boss.y + boss.height + 0.6f, boss.z, "¡APLASTADO -$dmg!", 0xFFFFD54F)
                 }
 
-                // Dragon Flame Breath hitting Boss
                 if (d.isBreathingFire && flameTickTimer <= 0.02f &&
                     isInsideFlameCone(d.x, d.y, d.z, dDirX, dDirZ, 8.2f, 0.42f, boss.x, boss.y + 1.2f, boss.z)
                 ) {
@@ -880,16 +892,15 @@ class GameEngine(private val sfx: SoundEffects) {
                     floatingTexts += FloatingText3D(genId(), boss.x, boss.y + boss.height + 0.3f, boss.z, "-$dmg", 0xFFFF8F00)
                 }
 
-                // Boss contact damage on Dragon
                 if (d.invulnTimer <= 0f && !d.isCrushing &&
                     cylindersOverlap(d.x, d.y, d.z, d.radius, d.height, boss.x, boss.y, boss.z, boss.radius * 0.82f, boss.height * 0.85f)
                 ) {
-                    d = damageDragon(d, 20, dirX, dirZ, particles, floatingTexts)
+                    d = damageDragon(d, 16 + tierDmgBonus, dirX, dirZ, particles, floatingTexts)
                     screenShake = max(screenShake, 0.6f)
                 }
 
                 if (boss.hp <= 0) {
-                    return finishVictory(state, d, boss, finalEnemies, particles, floatingTexts, score, enemiesDefeated)
+                    return finishLevelBossDefeated(state, d, boss, finalEnemies, particles, floatingTexts, score, enemiesDefeated)
                 }
             }
         }
@@ -900,9 +911,7 @@ class GameEngine(private val sfx: SoundEffects) {
 
         for (pr in projectiles) {
             var consumed = false
-
             if (pr.y <= 0f) {
-                // Check if hit floor platform
                 for (plat in state.platforms) {
                     val hw = plat.width * 0.5f
                     val hd = plat.depth * 0.5f
@@ -943,7 +952,11 @@ class GameEngine(private val sfx: SoundEffects) {
                     cylindersOverlap(pr.x, pr.y - pr.radius, pr.z, pr.radius, pr.radius * 2f, d.x, d.y, d.z, d.radius * 0.85f, d.height)
                 ) {
                     val kMag = hypot(pr.vx, pr.vz).coerceAtLeast(0.1f)
-                    d = damageDragon(d, pr.damage, pr.vx / kMag, pr.vz / kMag, particles, floatingTexts)
+                    val pushScale = if (pr.kind == ProjectileKind.BOSS_WIND_GUST) 1.75f else 1f
+                    d = damageDragon(d, pr.damage, (pr.vx / kMag) * pushScale, (pr.vz / kMag) * pushScale, particles, floatingTexts)
+                    if (pr.kind == ProjectileKind.BOSS_ICE_SHARD) {
+                        d = d.copy(chillTimer = 1.4f)
+                    }
                     screenShake = max(screenShake, 0.45f)
                     consumed = true
                 }
@@ -967,10 +980,10 @@ class GameEngine(private val sfx: SoundEffects) {
         }
 
         if (boss != null && boss.active && boss.hp <= 0) {
-            return finishVictory(state, d, boss, afterProjEnemies, particles, floatingTexts, score, enemiesDefeated)
+            return finishLevelBossDefeated(state, d, boss, afterProjEnemies, particles, floatingTexts, score, enemiesDefeated)
         }
 
-        // 6. 3D Shockwave Ring Collisions
+        // 6. Shockwave Ring Collisions
         val survivingShockwaves = mutableListOf<ShockwaveRing3D>()
         val enemiesAfterWave = afterProjEnemies.toMutableList()
         for (rawSw in shockwaves) {
@@ -1010,7 +1023,15 @@ class GameEngine(private val sfx: SoundEffects) {
             }
         }
 
-        // 7. Enemy Body Contact Damage on Dragon
+        val gateUnlockedNow = state.gateUnlocked || enemiesDefeated >= state.gateKillsRequired
+        if (!state.gateUnlocked && gateUnlockedNow) {
+            sfx.playPickup()
+            particles += spawnBurst(0f, 2.2f, state.bossGateZ, 30, 0xFF39D98A)
+            bannerMessage = "¡PUERTA DEL JEFE ABIERTA!"
+            bannerTimer = 3.2f
+        }
+
+        // 7. Enemy Body Contact
         if (d.invulnTimer <= 0f && !d.isCrushing) {
             for (en in finalEnemyList) {
                 if (cylindersOverlap(d.x, d.y, d.z, d.radius * 0.8f, d.height, en.x, en.y, en.z, en.radius * 0.85f, en.height)) {
@@ -1022,31 +1043,29 @@ class GameEngine(private val sfx: SoundEffects) {
             }
         }
 
-        // 8. 3D Hazards (Spikes / Lava)
+        // 8. Hazards
         if (d.invulnTimer <= 0f) {
             for (hz in state.hazards) {
                 val hw = hz.width * 0.5f
                 val hd = hz.depth * 0.5f
-                if (d.x > hz.x - hw && d.x < hz.x + hw && d.z > hz.z - hd && d.z < hz.z + hd && abs(d.y - hz.y) < 1.2f) {
-                    d = damageDragon(d, hz.damage, -dDirX, -dDirZ, particles, floatingTexts)
-                    d = d.copy(vy = 11f)
-                    screenShake = max(screenShake, 0.55f)
+                val yThresh = if (hz.kind == HazardKind.SWAMP_WATER) 0.35f else 1.1f
+                if (d.x > hz.x - hw && d.x < hz.x + hw && d.z > hz.z - hd && d.z < hz.z + hd && abs(d.y - hz.y) < yThresh) {
+                    d = damageDragon(d, hz.damage, -dDirX * 0.6f, -dDirZ * 0.6f, particles, floatingTexts)
+                    d = d.copy(vy = if (hz.kind == HazardKind.SWAMP_WATER) 7.5f else 11f)
+                    if (hz.kind == HazardKind.SWAMP_WATER) {
+                        particles += spawnBurst(d.x, hz.y + 0.15f, d.z, 12, 0xFF4ED9B2)
+                    }
+                    screenShake = max(screenShake, if (hz.kind == HazardKind.SWAMP_WATER) 0.25f else 0.55f)
                     break
                 }
             }
         }
 
-        // Fall into chasm safety respawn
+        // Chasm fallback
         if (d.y < -5.5f) {
             d = damageDragon(d, 22, 0f, 1f, particles, floatingTexts)
             val safePlat = state.platforms.filter { it.z >= d.z - 5f }.minByOrNull { abs(it.z - d.z) } ?: state.platforms.first()
-            d = d.copy(
-                x = safePlat.x,
-                y = safePlat.topY + 0.5f,
-                z = safePlat.z,
-                vx = 0f, vy = 0f, vz = 0f,
-                isCrushing = false
-            )
+            d = d.copy(x = safePlat.x, y = safePlat.topY + 0.5f, z = safePlat.z, vx = 0f, vy = 0f, vz = 0f, isCrushing = false)
         }
 
         // 9. Pickups
@@ -1075,13 +1094,13 @@ class GameEngine(private val sfx: SoundEffects) {
             }
         }
 
-        // 10. Check Defeat
         if (d.hp <= 0) {
             return state.copy(
                 phase = GamePhase.GAME_OVER,
                 score = score,
                 bestScore = max(state.bestScore, score),
                 enemiesDefeated = enemiesDefeated,
+                gateUnlocked = gateUnlockedNow,
                 dragon = d.copy(hp = 0),
                 enemies = finalEnemyList,
                 pickups = remainingPickups,
@@ -1092,34 +1111,13 @@ class GameEngine(private val sfx: SoundEffects) {
             )
         }
 
-        // 11. Check 3D Portal (Levels 1 & 2)
-        if (state.portalX != null && state.portalZ != null) {
-            val py = state.portalY ?: 0f
-            if (hypot(d.x - state.portalX, d.z - state.portalZ) < 2.2f && abs(d.y - py) < 3.0f) {
-                score += 500
-                sfx.playVictory()
-                return state.copy(
-                    phase = GamePhase.LEVEL_CLEAR,
-                    score = score,
-                    bestScore = max(state.bestScore, score),
-                    enemiesDefeated = enemiesDefeated,
-                    dragon = d,
-                    enemies = finalEnemyList,
-                    pickups = remainingPickups,
-                    projectiles = survivingProjectiles,
-                    shockwaves = survivingShockwaves,
-                    particles = particles.takeLast(280),
-                    floatingTexts = floatingTexts
-                )
-            }
-        }
-
         val updatedCam = computeCamera(d, state.camera, boss, dt)
 
         return state.copy(
             score = score,
             bestScore = max(state.bestScore, score),
             enemiesDefeated = enemiesDefeated,
+            gateUnlocked = gateUnlockedNow,
             screenShake = screenShake,
             camera = updatedCam,
             dragon = d,
@@ -1135,7 +1133,7 @@ class GameEngine(private val sfx: SoundEffects) {
         )
     }
 
-    private fun finishVictory(
+    private fun finishLevelBossDefeated(
         state: GameUiState,
         d: DragonState,
         boss: BossState,
@@ -1145,11 +1143,14 @@ class GameEngine(private val sfx: SoundEffects) {
         score: Int,
         enemiesDefeated: Int
     ): GameUiState {
-        val totalScore = score + 1500
+        val bonus = 500 + state.currentLevel * 250
+        val totalScore = score + bonus
         sfx.playVictory()
         particles += spawnBurst(boss.x, boss.y + 1.8f, boss.z, 45, 0xFFFFD54F)
+        val nextPhase = if (state.currentLevel >= 5) GamePhase.VICTORY else GamePhase.LEVEL_CLEAR
         return state.copy(
-            phase = GamePhase.VICTORY,
+            phase = nextPhase,
+            completedLevels = state.completedLevels + state.currentLevel,
             score = totalScore,
             bestScore = max(state.bestScore, totalScore),
             enemiesDefeated = enemiesDefeated + 1,
@@ -1159,6 +1160,27 @@ class GameEngine(private val sfx: SoundEffects) {
             particles = particles.takeLast(280),
             floatingTexts = floatingTexts
         )
+    }
+
+    private fun bossProjectileKind(element: BossElement, shotIndex: Int): ProjectileKind {
+        return when (element) {
+            BossElement.FOREST_LEAVES -> ProjectileKind.BOSS_LEAF_BLADE
+            BossElement.SHADOW_DARKNESS -> ProjectileKind.BOSS_DARK_ORB
+            BossElement.FIRE_INFERNO -> ProjectileKind.BOSS_FIRE_ORB
+            BossElement.ICE_FROST -> ProjectileKind.BOSS_ICE_SHARD
+            BossElement.STORM_LIGHTNING_WIND ->
+                if (shotIndex % 2 == 0) ProjectileKind.BOSS_LIGHTNING_BOLT else ProjectileKind.BOSS_WIND_GUST
+        }
+    }
+
+    private fun bossSweepColor(element: BossElement, enraged: Boolean, alt: Boolean): Long {
+        return when (element) {
+            BossElement.FOREST_LEAVES -> if (alt) 0xFF81C784 else 0xFF2E7D32
+            BossElement.SHADOW_DARKNESS -> if (alt) 0xFF7E57C2 else 0xFF14111D
+            BossElement.FIRE_INFERNO -> if (enraged) 0xFFD500F9 else if (alt) 0xFFFFD54F else 0xFFFF3D00
+            BossElement.ICE_FROST -> if (alt) 0xFFE0F7FA else 0xFF00E5FF
+            BossElement.STORM_LIGHTNING_WIND -> if (alt) 0xFFFFEA00 else 0xFF40C4FF
+        }
     }
 
     private fun computeCamera(
@@ -1247,10 +1269,7 @@ class GameEngine(private val sfx: SoundEffects) {
         }
 
         if (!onGround && ny < -3.5f) {
-            nx = e.homeX
-            ny = e.baseY + 0.5f
-            nz = e.homeZ
-            nvy = 0f
+            nx = e.homeX; ny = e.baseY + 0.5f; nz = e.homeZ; nvy = 0f
         }
         return e.copy(x = nx, y = ny, z = nz, vy = nvy, onGround = onGround)
     }
@@ -1262,13 +1281,8 @@ class GameEngine(private val sfx: SoundEffects) {
             val life = 0.25f + Random.nextFloat() * 0.35f
             Particle3D(
                 x = x, y = y, z = z,
-                vx = cos(theta) * spd,
-                vy = 2f + Random.nextFloat() * 4.5f,
-                vz = sin(theta) * spd,
-                size = 0.16f + Random.nextFloat() * 0.18f,
-                life = life,
-                maxLife = life,
-                colorArgb = colorArgb
+                vx = cos(theta) * spd, vy = 2f + Random.nextFloat() * 4.5f, vz = sin(theta) * spd,
+                size = 0.16f + Random.nextFloat() * 0.18f, life = life, maxLife = life, colorArgb = colorArgb
             )
         }
     }

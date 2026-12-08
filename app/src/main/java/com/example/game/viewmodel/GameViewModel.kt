@@ -7,6 +7,7 @@ import com.example.game.engine.GameEngine
 import com.example.game.model.GameInputs
 import com.example.game.model.GamePhase
 import com.example.game.model.GameUiState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,8 +21,9 @@ class GameViewModel : ViewModel() {
 
     private val sfx = SoundEffects()
     private val engine = GameEngine(sfx)
+    private val engineLock = Any()
 
-    private val _uiState = MutableStateFlow(GameUiState())
+    private val _uiState = MutableStateFlow(engine.createIntroScene())
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
     @Volatile
@@ -29,44 +31,60 @@ class GameViewModel : ViewModel() {
 
     private var loopJob: Job? = null
 
+    init {
+        startGameLoop()
+    }
+
+    fun openLevelSelect() {
+        inputs = GameInputs()
+        _uiState.update { it.copy(phase = GamePhase.LEVEL_SELECT) }
+    }
+
     fun startNewCampaign(startLevel: Int = 1) {
         inputs = GameInputs()
         _uiState.update { cur ->
-            engine.startLevel(
-                levelNumber = startLevel,
-                prevScore = 0,
-                soundEnabled = cur.soundEnabled,
-                bestScore = cur.bestScore
-            )
+            synchronized(engineLock) {
+                engine.startLevel(
+                    levelNumber = startLevel,
+                    prevScore = 0,
+                    soundEnabled = cur.soundEnabled,
+                    bestScore = cur.bestScore,
+                    completedLevels = cur.completedLevels
+                )
+            }
         }
         startGameLoop()
     }
 
     fun nextLevel() {
         inputs = GameInputs()
-        val cur = _uiState.value
-        val next = (cur.currentLevel + 1).coerceAtMost(3)
-        _uiState.update {
-            engine.startLevel(
-                levelNumber = next,
-                prevScore = cur.score,
-                soundEnabled = cur.soundEnabled,
-                bestScore = cur.bestScore
-            )
+        _uiState.update { cur ->
+            val next = (cur.currentLevel + 1).coerceAtMost(5)
+            synchronized(engineLock) {
+                engine.startLevel(
+                    levelNumber = next,
+                    prevScore = cur.score,
+                    soundEnabled = cur.soundEnabled,
+                    bestScore = cur.bestScore,
+                    completedLevels = cur.completedLevels
+                )
+            }
         }
         startGameLoop()
     }
 
     fun retryLevel() {
         inputs = GameInputs()
-        val cur = _uiState.value
-        _uiState.update {
-            engine.startLevel(
-                levelNumber = cur.currentLevel,
-                prevScore = if (cur.currentLevel == 1) 0 else cur.score / 2,
-                soundEnabled = cur.soundEnabled,
-                bestScore = cur.bestScore
-            )
+        _uiState.update { cur ->
+            synchronized(engineLock) {
+                engine.startLevel(
+                    levelNumber = cur.currentLevel,
+                    prevScore = if (cur.currentLevel == 1) 0 else cur.score / 2,
+                    soundEnabled = cur.soundEnabled,
+                    bestScore = cur.bestScore,
+                    completedLevels = cur.completedLevels
+                )
+            }
         }
         startGameLoop()
     }
@@ -83,8 +101,16 @@ class GameViewModel : ViewModel() {
 
     fun returnToMenu() {
         inputs = GameInputs()
-        loopJob?.cancel()
-        _uiState.update { it.copy(phase = GamePhase.MENU) }
+        _uiState.update { cur ->
+            synchronized(engineLock) {
+                engine.createIntroScene(
+                    bestScore = cur.bestScore,
+                    completedLevels = cur.completedLevels,
+                    soundEnabled = cur.soundEnabled
+                )
+            }
+        }
+        startGameLoop()
     }
 
     fun toggleSound() {
@@ -107,37 +133,41 @@ class GameViewModel : ViewModel() {
     }
 
     fun onJumpPressed() {
-        _uiState.update { engine.triggerJump(it) }
+        _uiState.update { synchronized(engineLock) { engine.triggerJump(it) } }
     }
 
     fun onCrushPressed() {
-        _uiState.update { engine.triggerCrush(it) }
+        _uiState.update { synchronized(engineLock) { engine.triggerCrush(it) } }
     }
 
     fun onShootPressed() {
-        _uiState.update { engine.triggerShoot(it) }
+        _uiState.update { synchronized(engineLock) { engine.triggerShoot(it) } }
     }
 
     fun onCameraOrbitDelta(deltaDeg: Float) {
-        _uiState.update { engine.orbitCamera(it, deltaDeg) }
+        _uiState.update { synchronized(engineLock) { engine.orbitCamera(it, deltaDeg) } }
     }
 
     fun onCameraReset() {
-        _uiState.update { engine.resetCameraOrbit(it) }
+        _uiState.update { synchronized(engineLock) { engine.resetCameraOrbit(it) } }
     }
 
     private fun startGameLoop() {
         if (loopJob?.isActive == true) return
-        loopJob = viewModelScope.launch {
+        loopJob = viewModelScope.launch(Dispatchers.Default) {
+            // Allow initial window & surface sync to complete before stepping animations
+            delay(80L)
             var lastTimeNs = System.nanoTime()
             while (isActive) {
                 val nowNs = System.nanoTime()
                 val dt = (nowNs - lastTimeNs) / 1_000_000_000f
                 lastTimeNs = nowNs
 
-                val current = _uiState.value
-                if (current.phase == GamePhase.PLAYING) {
-                    _uiState.value = engine.step(current, inputs, dt)
+                _uiState.update { current ->
+                    when (current.phase) {
+                        GamePhase.PLAYING -> synchronized(engineLock) { engine.step(current, inputs, dt) }
+                        else -> current
+                    }
                 }
                 delay(16L)
             }

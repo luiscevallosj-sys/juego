@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 
 enum class GamePhase {
     MENU,
+    LEVEL_SELECT,
     PLAYING,
     PAUSED,
     LEVEL_CLEAR,
@@ -12,9 +13,19 @@ enum class GamePhase {
 }
 
 enum class LevelTheme {
-    ASHEN_WOODS,
-    OBSIDIAN_RUINS,
-    DARK_CITADEL
+    ASHEN_WOODS,     // 1. Bosque Cenicero (Hojas)
+    SHADOW_REFUGE,   // 2. Refugio Umbrío (Oscuridad / Cosas negras)
+    ABYSS_CITADEL,   // 3. Ciudadela del Abismo (Fuego)
+    FROST_PEAKS,     // 4. Cumbres de Hielo (Hielo)
+    STORM_TEMPLE     // 5. Templo de la Tormenta (Eléctrico / Aire)
+}
+
+enum class BossElement {
+    FOREST_LEAVES,
+    SHADOW_DARKNESS,
+    FIRE_INFERNO,
+    ICE_FROST,
+    STORM_LIGHTNING_WIND
 }
 
 enum class EnemyType {
@@ -46,7 +57,12 @@ enum class ProjectileKind {
     GOBLIN_BOLT,
     IMP_FIRE,
     SALAMANDER_EMBER,
-    BOSS_HELL_ORB
+    BOSS_LEAF_BLADE,
+    BOSS_DARK_ORB,
+    BOSS_FIRE_ORB,
+    BOSS_ICE_SHARD,
+    BOSS_LIGHTNING_BOLT,
+    BOSS_WIND_GUST
 }
 
 enum class PickupKind {
@@ -57,14 +73,22 @@ enum class PickupKind {
 
 enum class HazardKind {
     SPIKES,
-    LAVA_POOL
+    LAVA_POOL,
+    SWAMP_WATER
 }
 
 enum class SceneryKind {
     ASHEN_TREE,
+    FOREST_ROCK,
+    GLOW_MUSHROOM,
+    FOREST_HILL,
+    FALLEN_LOG,
+    SHADOW_MONOLITH,
     OBSIDIAN_SPIRE,
-    CITADEL_PILLAR,
-    TORCH
+    ICE_CRYSTAL,
+    STORM_OBELISK,
+    TORCH,
+    BOSS_GATE
 }
 
 @Immutable
@@ -74,7 +98,8 @@ data class Platform3D(
     val z: Float,
     val width: Float,
     val height: Float,
-    val depth: Float
+    val depth: Float,
+    val isLogBridge: Boolean = false
 )
 
 @Immutable
@@ -115,7 +140,7 @@ data class DragonState(
     val vx: Float = 0f,
     val vy: Float = 0f,
     val vz: Float = 0f,
-    val yawDeg: Float = 0f, // 0 = facing -Z (forward into level)
+    val yawDeg: Float = 0f,
     val radius: Float = 0.85f,
     val height: Float = 1.4f,
     val hp: Int = 120,
@@ -128,6 +153,7 @@ data class DragonState(
     val isBreathingFire: Boolean = false,
     val shootCooldown: Float = 0f,
     val invulnTimer: Float = 0f,
+    val chillTimer: Float = 0f,
     val wingPhase: Float = 0f,
     val crushCooldown: Float = 0f,
     val jawOpen: Float = 0f
@@ -163,27 +189,29 @@ data class Enemy(
 
 @Immutable
 data class BossState(
-    val name: String = "Malakor, Señor del Abismo",
+    val name: String,
+    val element: BossElement,
+    val difficultyTier: Int,
     val active: Boolean = false,
     val defeated: Boolean = false,
     val x: Float = 0f,
     val y: Float = 0f,
-    val z: Float = -115f,
+    val z: Float = -84f,
     val vx: Float = 0f,
     val vy: Float = 0f,
     val vz: Float = 0f,
     val yawDeg: Float = 180f,
     val radius: Float = 2.0f,
     val height: Float = 3.2f,
-    val hp: Int = 950,
-    val maxHp: Int = 950,
+    val hp: Int = 600,
+    val maxHp: Int = 600,
     val onGround: Boolean = true,
     val action: BossAction = BossAction.IDLE,
     val actionTimer: Float = 1.2f,
     val hitFlashTimer: Float = 0f,
     val wingPhase: Float = 0f,
     val targetCrushX: Float = 0f,
-    val targetCrushZ: Float = -110f,
+    val targetCrushZ: Float = -84f,
     val sweepStartYaw: Float = 180f,
     val enraged: Boolean = false,
     val shotsRemainingInVolley: Int = 0,
@@ -260,6 +288,17 @@ data class Camera3DState(
 )
 
 @Immutable
+data class LevelSummary(
+    val levelNumber: Int,
+    val title: String,
+    val bossName: String,
+    val elementLabel: String,
+    val difficulty: Int,
+    val theme: LevelTheme,
+    val bossElement: BossElement
+)
+
+@Immutable
 data class LevelConfig(
     val levelNumber: Int,
     val title: String,
@@ -272,22 +311,24 @@ data class LevelConfig(
     val spawnX: Float = 0f,
     val spawnY: Float = 0.2f,
     val spawnZ: Float = 0f,
-    val portalX: Float? = null,
-    val portalY: Float? = null,
-    val portalZ: Float? = null,
-    val bossArenaCenterZ: Float? = null,
-    val bossArenaRadius: Float = 18f,
+    val bossGateZ: Float = -210f,
+    val gateKillsRequired: Int = 8,
+    val bossArenaCenterZ: Float,
+    val bossArenaRadius: Float = 20f,
+    val bossName: String,
+    val bossElement: BossElement,
+    val bossMaxHp: Int,
+    val difficultyTier: Int,
     val platforms: List<Platform3D>,
     val hazards: List<Hazard3D>,
     val scenery: List<SceneryProp3D>,
     val initialEnemies: List<Enemy>,
-    val initialPickups: List<Pickup3D>,
-    val hasBoss: Boolean = false
+    val initialPickups: List<Pickup3D>
 )
 
 data class GameInputs(
-    val moveX: Float = 0f,     // -1..1 (screen right/left relative to camera)
-    val moveForward: Float = 0f, // -1..1 (+1 = forward into screen)
+    val moveX: Float = 0f,
+    val moveForward: Float = 0f,
     val breatheFire: Boolean = false
 )
 
@@ -295,13 +336,18 @@ data class GameInputs(
 data class GameUiState(
     val phase: GamePhase = GamePhase.MENU,
     val currentLevel: Int = 1,
-    val levelTitle: String = "Bosque de Ceniza",
+    val completedLevels: Set<Int> = emptySet(),
+    val levelTitle: String = "Bosque Perdido",
     val levelTheme: LevelTheme = LevelTheme.ASHEN_WOODS,
     val score: Int = 0,
     val bestScore: Int = 0,
     val enemiesDefeated: Int = 0,
+    val bossGateZ: Float = -210f,
+    val gateKillsRequired: Int = 8,
+    val gateUnlocked: Boolean = false,
     val soundEnabled: Boolean = true,
     val screenShake: Float = 0f,
+    val introTime: Float = 0f,
     val camera: Camera3DState = Camera3DState(),
     val dragon: DragonState = DragonState(),
     val platforms: List<Platform3D> = emptyList(),
@@ -314,9 +360,6 @@ data class GameUiState(
     val particles: List<Particle3D> = emptyList(),
     val floatingTexts: List<FloatingText3D> = emptyList(),
     val boss: BossState? = null,
-    val portalX: Float? = null,
-    val portalY: Float? = null,
-    val portalZ: Float? = null,
     val bannerMessage: String? = null,
     val bannerTimer: Float = 0f
 )

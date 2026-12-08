@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
@@ -67,6 +69,7 @@ import com.example.ui.theme.AbyssPurple
 import com.example.ui.theme.AshText
 import com.example.ui.theme.DragonCrimson
 import com.example.ui.theme.EmberOrange
+import com.example.ui.theme.EmeraldFlame
 import com.example.ui.theme.HealthCrimson
 import com.example.ui.theme.MoltenGold
 import com.example.ui.theme.ObsidianSurface
@@ -201,10 +204,17 @@ fun GameHudOverlay(
                         horizontalAlignment = Alignment.End
                     ) {
                         Text(
-                            text = "NIVEL ${state.currentLevel}/3 • 3D",
+                            text = "NIVEL ${state.currentLevel}/5 • 3D",
                             style = MaterialTheme.typography.labelSmall,
                             color = MoltenGold
                         )
+                        if (state.dragon.chillTimer > 0f) {
+                            Text(
+                                text = "CONGELADO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF40E0FF)
+                            )
+                        }
                         Text(
                             text = "${state.score} PTS",
                             style = MaterialTheme.typography.titleMedium,
@@ -286,6 +296,39 @@ fun GameHudOverlay(
                         color = if (boss.enraged) AbyssPurple else DragonCrimson,
                         trackColor = Color(0xFF2B1218),
                         strokeCap = StrokeCap.Round
+                    )
+                }
+            }
+        } else {
+            val badgeAccent = if (state.gateUnlocked) EmeraldFlame else MoltenGold
+            Surface(
+                color = ObsidianSurface.copy(alpha = 0.82f),
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .border(1.dp, badgeAccent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                    .testTag("gate_objective_badge")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (state.gateUnlocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = badgeAccent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = if (state.gateUnlocked) {
+                            "¡PUERTA ABIERTA! ENTRA AL JEFE"
+                        } else {
+                            "PUERTA: ${state.enemiesDefeated}/${state.gateKillsRequired} ENEMIGOS"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeAccent
                     )
                 }
             }

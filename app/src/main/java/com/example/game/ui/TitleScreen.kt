@@ -1,9 +1,14 @@
 package com.example.game.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,299 +25,228 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ui.theme.AshMuted
 import com.example.ui.theme.AshText
 import com.example.ui.theme.DragonCrimson
 import com.example.ui.theme.EmberOrange
-import com.example.ui.theme.EmeraldFlame
 import com.example.ui.theme.MoltenGold
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceVariant
 
 @Composable
 fun TitleScreen(
     bestScore: Int,
-    onStartLevel: (Int) -> Unit,
+    soundEnabled: Boolean,
+    onToggleSound: () -> Unit,
+    onStartAdventure: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF1A0D0C), ObsidianBg, Color(0xFF0E080A))
+    val infiniteTransition = rememberInfiniteTransition(label = "cover_motion")
+    val coverScale by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.045f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 7000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "cover_scale"
+    )
+
+    Box(modifier = modifier.fillMaxSize().background(ObsidianBg)) {
+        // Full-bleed illustrated cover art with subtle breathing motion on the GPU layer
+        Image(
+            painter = painterResource(id = R.drawable.img_menu_cover),
+            contentDescription = "Portada de Draco Ignis",
+            contentScale = ContentScale.Crop,
+            alignment = BiasAlignment(horizontalBias = 0.28f, verticalBias = 0f),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = coverScale
+                    scaleY = coverScale
+                }
+        )
+
+        // Subtle top & bottom gradient scrims so the center dragon & ruins remain crystal clear
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color(0xBB0D0807),
+                        0.26f to Color(0x300D0807),
+                        0.68f to Color(0x180D0807),
+                        1.0f to Color(0xE60D0807)
+                    )
                 )
-            )
-    ) {
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
+            // Top bar: Best Score + Sound Toggle + Sculpted Title Emblem
             Column(
-                modifier = Modifier.widthIn(max = 600.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Hero Artwork Card
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .border(1.5.dp, EmberOrange.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_dragon_hero),
-                        contentDescription = "Arte principal de Draco Ignis",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, Color(0xCC120B0A))
-                                )
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(16.dp)
-                    ) {
-                        Text(
-                            text = "DRACO IGNIS",
-                            style = MaterialTheme.typography.displayLarge,
-                            color = MoltenGold
-                        )
-                        Text(
-                            text = "Aventura 3D de Fuego, Saltos y Acero",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = AshText
-                        )
-                    }
                     if (bestScore > 0) {
                         Surface(
-                            color = ObsidianBg.copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(12.dp)
-                                .border(1.dp, MoltenGold.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            color = ObsidianSurface.copy(alpha = 0.84f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.border(1.dp, MoltenGold.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                         ) {
                             Text(
                                 text = "RÉCORD: $bestScore",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MoltenGold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }
+                    } else {
+                        Spacer(Modifier.width(48.dp))
+                    }
+
+                    IconButton(
+                        onClick = onToggleSound,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(ObsidianSurface.copy(alpha = 0.84f), CircleShape)
+                            .border(1.dp, EmberOrange.copy(alpha = 0.45f), CircleShape)
+                            .testTag("intro_sound_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = if (soundEnabled) "Silenciar sonido" else "Activar sonido",
+                            tint = AshText
+                        )
                     }
                 }
 
-                // Primary Play CTA
+                Spacer(Modifier.height(10.dp))
+
+                Surface(
+                    color = ObsidianSurface.copy(alpha = 0.68f),
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier.border(
+                        width = 1.5.dp,
+                        brush = Brush.horizontalGradient(listOf(DragonCrimson, MoltenGold, EmberOrange)),
+                        shape = RoundedCornerShape(22.dp)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.LocalFireDepartment,
+                                contentDescription = null,
+                                tint = EmberOrange,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Text(
+                                text = "DRACO IGNIS",
+                                style = MaterialTheme.typography.displayLarge,
+                                color = MoltenGold
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.LocalFireDepartment,
+                                contentDescription = null,
+                                tint = EmberOrange,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Text(
+                            text = "AVENTURA 3D • 5 REINOS ELEMENTALES",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AshText,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+
+            // Bottom Primary Play CTA
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Button(
-                    onClick = { onStartLevel(1) },
+                    onClick = onStartAdventure,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp)
+                        .height(60.dp)
+                        .border(1.5.dp, MoltenGold.copy(alpha = 0.78f), RoundedCornerShape(18.dp))
                         .testTag("start_adventure_button"),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = EmberOrange,
                         contentColor = ObsidianBg
                     ),
                     contentPadding = PaddingValues(horizontal = 24.dp)
                 ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         text = "INICIAR AVENTURA",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
 
-                // 3 Levels Selection
                 Text(
-                    text = "SELECCIONAR NIVEL",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MoltenGold
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LevelCard(
-                        number = 1,
-                        title = "Bosque de Ceniza",
-                        desc = "Goblins tiradores, gólems saltarines y diablillos ígneos.",
-                        accent = EmeraldFlame,
-                        tag = "level_1_card",
-                        onClick = { onStartLevel(1) }
-                    )
-                    LevelCard(
-                        number = 2,
-                        title = "Ruinas de Obsidiana",
-                        desc = "Puentes sobre magma y salamandras de fuego.",
-                        accent = EmberOrange,
-                        tag = "level_2_card",
-                        onClick = { onStartLevel(2) }
-                    )
-                    LevelCard(
-                        number = 3,
-                        title = "Ciudadela del Abismo (Jefe)",
-                        desc = "Enfréntate a Malakor: salta, aplasta, dispara y lanza fuego.",
-                        accent = DragonCrimson,
-                        tag = "level_3_card",
-                        onClick = { onStartLevel(3) }
-                    )
-                }
-
-                // Dragon Abilities Guide
-                Surface(
-                    color = ObsidianSurface,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, ObsidianSurfaceVariant, RoundedCornerShape(18.dp))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "PODERES DEL DRAGÓN",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AshText
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            AbilityChip(Icons.Filled.ArrowUpward, "Doble Salto", EmeraldFlame)
-                            AbilityChip(Icons.Filled.ArrowDownward, "Aplastar", MoltenGold)
-                            AbilityChip(Icons.Filled.Whatshot, "Bola de Fuego", EmberOrange)
-                            AbilityChip(Icons.Filled.LocalFireDepartment, "Llamarada", DragonCrimson)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Shield, contentDescription = null, tint = AshMuted, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Cada enemigo tiene su propia barra de vida y ataques únicos.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AshMuted
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LevelCard(
-    number: Int,
-    title: String,
-    desc: String,
-    accent: Color,
-    tag: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        color = ObsidianSurface,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .testTag(tag)
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent.copy(alpha = 0.18f))
-                    .border(1.dp, accent, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "$number",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = accent
+                    text = "Llega a la puerta de cada reino y vence a su guardián",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AshText.copy(alpha = 0.88f),
+                    textAlign = TextAlign.Center
                 )
             }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleMedium, color = AshText)
-                Text(text = desc, style = MaterialTheme.typography.bodyMedium, color = AshMuted)
-            }
-            Icon(
-                imageVector = Icons.Filled.PlayArrow,
-                contentDescription = "Jugar $title",
-                tint = accent
-            )
         }
-    }
-}
-
-@Composable
-private fun AbilityChip(
-    icon: ImageVector,
-    label: String,
-    color: Color
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(color.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(imageVector = icon, contentDescription = label, tint = color, modifier = Modifier.size(20.dp))
-        }
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = AshMuted)
     }
 }

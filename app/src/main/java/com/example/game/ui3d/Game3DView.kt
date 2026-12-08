@@ -1,11 +1,13 @@
 package com.example.game.ui3d
 
 import android.opengl.GLSurfaceView
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -15,50 +17,103 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.game.model.GameUiState
+import kotlinx.coroutines.flow.StateFlow
 
-@Composable
-fun Game3DViewport(
-    state: GameUiState,
-    onOverlaysProjected: (OverlayProjectionSnapshot) -> Unit,
-    onOrbitDelta: (Float) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+private class GlViewHolder {
+    var view: GLSurfaceView? = null
+    var isResumed: Boolean = false
 
-    val renderer = remember {
-        Game3DRenderer(onOverlaysProjected = onOverlaysProjected)
-    }
-
-    val glView = remember {
-        GLSurfaceView(context).apply {
-            setEGLContextClientVersion(2)
-            preserveEGLContextOnPause = true
-            setRenderer(renderer)
-            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+    fun resumeIfNeeded() {
+        val v = view ?: return
+        if (!isResumed) {
+            isResumed = true
+            v.onResume()
         }
     }
 
-    SideEffect {
-        renderer.latestState = state
+    fun pauseIfNeeded() {
+        val v = view ?: return
+        if (isResumed) {
+            isResumed = false
+            v.onPause()
+        }
+    }
+}
+
+@Composable
+fun Game3DViewport(
+    stateFlow: StateFlow<GameUiState>,
+    onOverlaysProjected: (OverlayProjectionSnapshot) -> Unit,
+    onOrbitDelta: (Float) -> Unit,
+    pipelineConfig: RenderPipelineConfig = RenderPipelineConfig(),
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current.applicationContext
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val holder = remember { GlViewHolder() }
+
+    val renderer = remember(pipelineConfig) {
+        var lastPostNs = 0L
+        var lastWasEmpty = true
+        Game3DRenderer(
+            context = context,
+            pipelineConfig = pipelineConfig,
+            onOverlaysProjected = { snap ->
+                val isEmpty = snap.enemyBars.isEmpty() && snap.floatingTexts.isEmpty()
+                if (isEmpty && lastWasEmpty) return@Game3DRenderer
+                val now = System.nanoTime()
+                if (now - lastPostNs >= 32_000_000L || (isEmpty && !lastWasEmpty)) {
+                    lastPostNs = now
+                    lastWasEmpty = isEmpty
+                    mainHandler.post { onOverlaysProjected(snap) }
+                }
+            }
+        ).apply {
+            latestState = stateFlow.value
+        }
     }
 
-    DisposableEffect(lifecycleOwner, glView) {
+    LaunchedEffect(stateFlow, renderer) {
+        stateFlow.collect { latest ->
+            renderer.latestState = latest
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> glView.onResume()
-                Lifecycle.Event.ON_PAUSE -> glView.onPause()
+                Lifecycle.Event.ON_RESUME -> holder.resumeIfNeeded()
+                Lifecycle.Event.ON_PAUSE -> holder.pauseIfNeeded()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            holder.resumeIfNeeded()
+        }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            mainHandler.removeCallbacksAndMessages(null)
+            holder.pauseIfNeeded()
         }
     }
 
     AndroidView(
-        factory = { glView },
+        factory = { ctx ->
+            GLSurfaceView(ctx).apply {
+                setEGLContextClientVersion(pipelineConfig.glEsVersion)
+                setEGLConfigChooser(EglConfigChooser3D(pipelineConfig))
+                preserveEGLContextOnPause = pipelineConfig.preserveEglContext
+                setRenderer(renderer)
+                renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                holder.view = this
+                if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    holder.resumeIfNeeded()
+                }
+            }
+        },
+        update = {},
         modifier = modifier
             .fillMaxSize()
             .pointerInput(Unit) {

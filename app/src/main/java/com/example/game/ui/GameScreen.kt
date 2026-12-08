@@ -46,6 +46,7 @@ import com.example.game.model.GamePhase
 import com.example.game.model.GameUiState
 import com.example.game.ui3d.Game3DViewport
 import com.example.game.ui3d.OverlayProjectionSnapshot
+import com.example.game.ui3d.RenderPipelineConfig
 import com.example.game.viewmodel.GameViewModel
 import com.example.ui.theme.AshMuted
 import com.example.ui.theme.AshText
@@ -59,7 +60,8 @@ import com.example.ui.theme.ObsidianSurface
 @Composable
 fun GameScreen(
     state: GameUiState,
-    viewModel: GameViewModel
+    viewModel: GameViewModel,
+    pipelineConfig: RenderPipelineConfig = RenderPipelineConfig()
 ) {
     val focusRequester = remember { FocusRequester() }
     var overlaySnapshot by remember { mutableStateOf(OverlayProjectionSnapshot()) }
@@ -132,9 +134,10 @@ fun GameScreen(
     ) {
         // Real-time OpenGL ES 3D World Viewport
         Game3DViewport(
-            state = state,
+            stateFlow = viewModel.uiState,
             onOverlaysProjected = { snap -> overlaySnapshot = snap },
-            onOrbitDelta = viewModel::onCameraOrbitDelta
+            onOrbitDelta = viewModel::onCameraOrbitDelta,
+            pipelineConfig = pipelineConfig
         )
 
         // Projected 3D Enemy HP Bars & Floating Damage Numbers
@@ -207,21 +210,23 @@ fun GameScreen(
                 primaryLabel = "SIGUIENTE NIVEL",
                 primaryTag = "next_level_button",
                 onPrimary = { viewModel.nextLevel() },
-                secondaryLabel = "REPETIR NIVEL",
-                onSecondary = { viewModel.retryLevel() },
+                secondaryLabel = "ELEGIR NIVEL",
+                onSecondary = { viewModel.openLevelSelect() },
                 tertiaryLabel = "MENÚ PRINCIPAL",
                 onTertiary = { viewModel.returnToMenu() }
             )
 
             GamePhase.VICTORY -> ModalOverlayCard(
                 title = "¡VICTORIA LEGENDARIA!",
-                subtitle = "Has derrotado a Malakor en 3D y conquistado los 3 niveles.\nPuntuación final: ${state.score}",
+                subtitle = "Has derrotado a los 5 guardianes elementales en 3D.\nPuntuación final: ${state.score}",
                 accent = MoltenGold,
                 primaryLabel = "JUGAR DE NUEVO",
                 primaryTag = "play_again_button",
                 onPrimary = { viewModel.startNewCampaign(1) },
-                secondaryLabel = "MENÚ PRINCIPAL",
-                onSecondary = { viewModel.returnToMenu() }
+                secondaryLabel = "ELEGIR NIVEL",
+                onSecondary = { viewModel.openLevelSelect() },
+                tertiaryLabel = "MENÚ PRINCIPAL",
+                onTertiary = { viewModel.returnToMenu() }
             )
 
             GamePhase.GAME_OVER -> ModalOverlayCard(
@@ -231,8 +236,10 @@ fun GameScreen(
                 primaryLabel = "REINTENTAR NIVEL",
                 primaryTag = "retry_button",
                 onPrimary = { viewModel.retryLevel() },
-                secondaryLabel = "MENÚ PRINCIPAL",
-                onSecondary = { viewModel.returnToMenu() }
+                secondaryLabel = "ELEGIR NIVEL",
+                onSecondary = { viewModel.openLevelSelect() },
+                tertiaryLabel = "MENÚ PRINCIPAL",
+                onTertiary = { viewModel.returnToMenu() }
             )
 
             else -> Unit
